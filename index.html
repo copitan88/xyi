@@ -1,0 +1,941 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>для тебя:</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #090205;
+      color: #f6e7ec;
+      font-family: "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    #stage {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    .title {
+      position: fixed;
+      top: calc(env(safe-area-inset-top, 0px) + 22px);
+      left: 0;
+      right: 0;
+      text-align: center;
+      font-size: clamp(16px, 4.4vw, 20px);
+      letter-spacing: 0.04em;
+      color: rgba(255, 240, 244, 0.94);
+      text-shadow: 0 0 18px rgba(255, 90, 125, 0.45);
+      pointer-events: none;
+      z-index: 3;
+      min-height: 26px;
+    }
+
+    .cursor {
+      display: inline-block;
+      width: 2px;
+      height: 1em;
+      vertical-align: -0.14em;
+      margin-left: 2px;
+      background: rgba(255, 190, 205, 0.85);
+      animation: blink 0.9s steps(2, start) infinite;
+    }
+
+    @keyframes blink {
+      to { opacity: 0; }
+    }
+
+    .editor {
+      position: fixed;
+      left: 50%;
+      transform: translateX(-50%);
+      bottom: calc(env(safe-area-inset-bottom, 0px) + 14px);
+      width: min(94vw, 430px);
+      border-radius: 14px;
+      background: rgba(15, 11, 19, 0.86);
+      border: 1px solid rgba(255, 205, 218, 0.12);
+      box-shadow: 0 18px 50px rgba(0, 0, 0, 0.6);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      overflow: hidden;
+      z-index: 4;
+      transition: opacity 0.25s ease, transform 0.25s ease;
+    }
+
+    .editor.hidden {
+      opacity: 0;
+      pointer-events: none;
+      transform: translateX(-50%) translateY(18px);
+    }
+
+    .editor-bar {
+      height: 30px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 12px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+      background: rgba(255, 255, 255, 0.02);
+    }
+
+    .dots {
+      display: flex;
+      gap: 6px;
+      align-items: center;
+    }
+
+    .dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+    }
+
+    .dot.r { background: #ff5f57; }
+    .dot.y { background: #febc2e; }
+    .dot.g { background: #28c840; }
+
+    .editor-title {
+      font-size: 11px;
+      color: rgba(235, 220, 228, 0.65);
+      letter-spacing: 0.01em;
+    }
+
+    .editor-close {
+      background: none;
+      border: none;
+      color: rgba(235, 220, 228, 0.45);
+      font-size: 16px;
+      line-height: 1;
+      cursor: pointer;
+      padding: 2px 4px;
+      font-family: inherit;
+    }
+
+    .editor-body {
+      height: 156px;
+      overflow: hidden;
+      padding: 6px 0;
+      position: relative;
+      mask-image: linear-gradient(to bottom, transparent 0%, #000 10%, #000 90%, transparent 100%);
+      -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 10%, #000 90%, transparent 100%);
+    }
+
+    .editor-track {
+      will-change: transform;
+    }
+
+    .code-line {
+      display: flex;
+      align-items: baseline;
+      height: 18px;
+      line-height: 18px;
+      padding: 0 10px 0 8px;
+      font-size: clamp(8.4px, 2.52vw, 10.6px);
+      white-space: pre;
+      color: #d9d0d6;
+      transition: background-color 0.25s ease;
+    }
+
+    .code-line.active {
+      background: rgba(255, 110, 145, 0.11);
+    }
+
+    .ln {
+      width: 22px;
+      flex: 0 0 22px;
+      color: rgba(200, 185, 196, 0.34);
+      text-align: right;
+      margin-right: 10px;
+      font-size: 0.92em;
+    }
+
+    .tok-kw { color: #ff7b9c; }
+    .tok-fn { color: #7dd3fc; }
+    .tok-str { color: #86efac; }
+    .tok-num { color: #fdba74; }
+    .tok-cmt { color: #786a76; font-style: italic; }
+
+    .reopen-btn {
+      position: fixed;
+      right: 14px;
+      bottom: calc(env(safe-area-inset-bottom, 0px) + 14px);
+      padding: 6px 12px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 205, 218, 0.16);
+      background: rgba(18, 12, 22, 0.78);
+      color: rgba(255, 230, 238, 0.78);
+      font-family: inherit;
+      font-size: 11px;
+      cursor: pointer;
+      z-index: 4;
+      display: none;
+    }
+
+    .reopen-btn.visible {
+      display: block;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="stage"></canvas>
+
+  <div class="title" id="titleEl"></div>
+
+  <div class="editor" id="editor">
+    <div class="editor-bar">
+      <div class="dots">
+        <span class="dot r"></span>
+        <span class="dot y"></span>
+        <span class="dot g"></span>
+      </div>
+      <div class="editor-title" id="editorTitle">gift.py — main()</div>
+      <button class="editor-close" id="closeEditor" title="Скрыть код">×</button>
+    </div>
+    <div class="editor-body" id="editorBody">
+      <div class="editor-track" id="editorTrack"></div>
+    </div>
+  </div>
+
+  <button class="reopen-btn" id="reopenEditor">&lt;/&gt; gift.py</button>
+
+  <script>
+    // === НАСТРОЙКИ ===
+    const TITLE_TEXT = "для тебя:";
+    const WORD = "соси";
+    const LOOP_SEC = 15.0;
+    const DISSOLVE_START = 10.6;
+
+    // Интеграция с Telegram Mini App
+    const tg = window.Telegram && window.Telegram.WebApp;
+    if (tg) {
+      try {
+        tg.ready();
+        tg.expand();
+        tg.setHeaderColor("#090205");
+        tg.setBackgroundColor("#090205");
+      } catch (_) {}
+    }
+
+    // Декоративный код в нижнем окне
+    const CODE_LINES = [
+      'PARTS = [("base", 0.34), ("shaft", 1.38), ("tip", 0.52)]',
+      'WORD = "' + WORD + '"',
+      '',
+      'def shaft(u, phi, grow):',
+      '    length = mix(0.34, 1.38, ease(grow))',
+      '    theta = (0.88 - 0.56 * grow) - 0.42 * grow * u',
+      '    r = (0.275 - 0.042 * u) * (0.65 + 0.35 * grow)',
+      '    return spine(u * length, theta) + ring(r, phi)',
+      '',
+      'def crown(s, phi, grow):',
+      '    lip = 0.338 * math.cos(s * math.pi * 0.5)',
+      '    ridge = 0.04 * math.cos(s * math.pi * 1.25)',
+      '    return attach_tip(lip, ridge, phi, grow)',
+      '',
+      'def shade(normal, light=(-0.42, 0.52, 0.74)):',
+      '    diffuse = max(0.0, dot(normal, light))',
+      '    rim = (1 - abs(normal.y)) ** 2 * 0.36',
+      '    return 0.14 + 0.78 * diffuse + rim',
+      '',
+      'def render(screen, t):',
+      '    grow = ease((t - 0.55) / 3.8)',
+      '    zbuf = [[inf] * cols for _ in range(rows)]',
+      '    for part in PARTS:',
+      '        for u, phi in grid(44, 56):',
+      '            p = sample(part, u, phi, grow)',
+      '            x, y, depth = project(p, yaw=spin(t))',
+      '            if depth < zbuf[y][x]:',
+      '                zbuf[y][x] = depth',
+      '                ch = WORD[(x + y * 3) % len(WORD)]',
+      '                screen.put(x, y, ch, pink(shade(n)))',
+      '    screen.glow(radius=5, strength=0.55)',
+      '',
+      'def dissolve(screen, t):',
+      '    for p in screen.particles():',
+      '        p.vx += 60 * dt',
+      '        p.x += p.vx * dt',
+      '        p.y += math.sin(t * 3 + p.phase) * 18 * dt',
+      '        p.fade(1.7)',
+      '',
+      'def main():',
+      '    screen = Screen(title="' + TITLE_TEXT + '")',
+      '    while screen.open:',
+      '        t = screen.time % 15',
+      '        render(screen, t) if t < 10.6 else dissolve(t)',
+      '        screen.flip(fps=60)',
+      '',
+      'if __name__ == "__main__":',
+      '    main()'
+    ];
+
+    const TOKEN_RE = /("[^"]*")|(\b(?:def|for|in|if|else|return|while|and|or|not)\b)|(\b\d+(?:\.\d+)?\b)|(\b(?:shaft|crown|shade|render|dissolve|main|mix|ease|spine|ring|attach_tip|sample|spin|dot|grid|project|pink|glow|put|particles|fade|flip|range|len|max|abs|Screen)\b)|(#.*$)/g;
+
+    function escapeHtml(s) {
+      return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    }
+
+    function highlightPython(line) {
+      return escapeHtml(line).replace(TOKEN_RE, (m, str, kw, num, fn, cmt) => {
+        if (str) return '<span class="tok-str">' + str + '</span>';
+        if (kw)  return '<span class="tok-kw">' + kw + '</span>';
+        if (num) return '<span class="tok-num">' + num + '</span>';
+        if (fn)  return '<span class="tok-fn">' + fn + '</span>';
+        if (cmt) return '<span class="tok-cmt">' + cmt + '</span>';
+        return m;
+      });
+    }
+
+    const editorEl = document.getElementById("editor");
+    const editorBody = document.getElementById("editorBody");
+    const editorTrack = document.getElementById("editorTrack");
+    const editorTitle = document.getElementById("editorTitle");
+    const reopenBtn = document.getElementById("reopenEditor");
+    const titleEl = document.getElementById("titleEl");
+
+    let editorVisible = true;
+    document.getElementById("closeEditor").addEventListener("click", () => {
+      editorVisible = false;
+      editorEl.classList.add("hidden");
+      reopenBtn.classList.add("visible");
+      layout();
+    });
+    reopenBtn.addEventListener("click", () => {
+      editorVisible = true;
+      editorEl.classList.remove("hidden");
+      reopenBtn.classList.remove("visible");
+      layout();
+    });
+
+    const lineNodes = CODE_LINES.map((line, idx) => {
+      const div = document.createElement("div");
+      div.className = "code-line";
+      div.innerHTML = '<span class="ln">' + (idx + 1) + '</span><span>' + highlightPython(line) + '</span>';
+      editorTrack.appendChild(div);
+      return div;
+    });
+
+    let currentActiveLine = -1;
+    let currentScrollY = 0;
+
+    function updateCodeScroll(t) {
+      let targetLine = 40;
+      let fnLabel = "main()";
+      if (t < 1.2) { targetLine = 40; fnLabel = "main()"; }
+      else if (t < 3.6) { targetLine = 6; fnLabel = "shaft()"; }
+      else if (t < 5.2) { targetLine = 11; fnLabel = "crown()"; }
+      else if (t < 6.4) { targetLine = 16; fnLabel = "shade()"; }
+      else if (t < 10.5) { targetLine = 25; fnLabel = "render()"; }
+      else if (t < 12.8) { targetLine = 34; fnLabel = "dissolve()"; }
+      else { targetLine = 43; fnLabel = "main()"; }
+
+      editorTitle.textContent = "gift.py — " + fnLabel;
+
+      if (targetLine !== currentActiveLine) {
+        if (currentActiveLine >= 0 && lineNodes[currentActiveLine]) {
+          lineNodes[currentActiveLine].classList.remove("active");
+        }
+        currentActiveLine = targetLine;
+        if (lineNodes[currentActiveLine]) {
+          lineNodes[currentActiveLine].classList.add("active");
+        }
+      }
+
+      const lineH = 18;
+      const bodyH = editorBody.clientHeight;
+      const maxScroll = Math.max(0, CODE_LINES.length * lineH - bodyH + 12);
+      const desired = Math.max(0, Math.min(maxScroll, targetLine * lineH - bodyH * 0.48));
+      currentScrollY += (desired - currentScrollY) * 0.08;
+      editorTrack.style.transform = "translateY(" + (-currentScrollY.toFixed(2)) + "px)";
+    }
+
+    // === КАНВАС И БУФЕРЫ ===
+    const canvas = document.getElementById("stage");
+    const ctx = canvas.getContext("2d");
+
+    const shapeCanvas = document.createElement("canvas");
+    const shapeCtx = shapeCanvas.getContext("2d");
+
+    const glowSmall = document.createElement("canvas");
+    const gSmallCtx = glowSmall.getContext("2d");
+    const glowWide = document.createElement("canvas");
+    const gWideCtx = glowWide.getContext("2d");
+
+    let viewW = 0, viewH = 0, dpr = 1;
+    let centerX = 0, centerY = 0, shapeSize = 0;
+    let cell = 6, cols = 0, rows = 0, gridX = 0, gridY = 0;
+    let zbuf = new Float32Array(0);
+    let cellPal = new Int16Array(0);   // 0..63 = основа/ствол, 100..163 = головка
+    let cellChar = new Uint8Array(0);
+    let cellValid = new Uint8Array(0);
+
+    // Палитра ствола и основания (бордово-тепло-розовая -> нежно-персиковый блик)
+    const bodyPalette = [];
+    for (let i = 0; i < 64; i++) {
+      const s = i / 63;
+      let r, g, b;
+      if (s < 0.36) {
+        const k = s / 0.36;
+        r = 46 + (176 - 46) * k;
+        g = 8 + (42 - 8) * k;
+        b = 18 + (56 - 18) * k;
+      } else if (s < 0.76) {
+        const k = (s - 0.36) / 0.40;
+        r = 176 + (244 - 176) * k;
+        g = 42 + (134 - 42) * k;
+        b = 56 + (142 - 56) * k;
+      } else {
+        const k = (s - 0.76) / 0.24;
+        r = 244 + (255 - 244) * k;
+        g = 134 + (222 - 134) * k;
+        b = 142 + (220 - 142) * k;
+      }
+      bodyPalette.push("rgb(" + (r | 0) + "," + (g | 0) + "," + (b | 0) + ")");
+    }
+
+    // Палитра головки (насыщенный малиново-алый -> ярко-розовый край)
+    const headPalette = [];
+    for (let i = 0; i < 64; i++) {
+      const s = i / 63;
+      let r, g, b;
+      if (s < 0.36) {
+        const k = s / 0.36;
+        r = 52 + (188 - 52) * k;
+        g = 4 + (22 - 4) * k;
+        b = 20 + (62 - 20) * k;
+      } else if (s < 0.76) {
+        const k = (s - 0.36) / 0.40;
+        r = 188 + (248 - 188) * k;
+        g = 22 + (78 - 22) * k;
+        b = 62 + (120 - 62) * k;
+      } else {
+        const k = (s - 0.76) / 0.24;
+        r = 248 + (255 - 248) * k;
+        g = 78 + (212 - 78) * k;
+        b = 120 + (226 - 120) * k;
+      }
+      headPalette.push("rgb(" + (r | 0) + "," + (g | 0) + "," + (b | 0) + ")");
+    }
+
+    // Боке-частицы на фоне
+    const bokeh = Array.from({ length: 24 }, () => ({
+      x: Math.random(),
+      y: Math.random(),
+      r: 7 + Math.random() * 26,
+      vx: (Math.random() - 0.5) * 0.015,
+      vy: -(0.008 + Math.random() * 0.02),
+      a: 0.04 + Math.random() * 0.10,
+      ph: Math.random() * Math.PI * 2
+    }));
+
+    function layout() {
+      viewW = window.innerWidth;
+      viewH = (window.visualViewport && window.visualViewport.height) || window.innerHeight;
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+      canvas.width = Math.floor(viewW * dpr);
+      canvas.height = Math.floor(viewH * dpr);
+      canvas.style.width = viewW + "px";
+      canvas.style.height = viewH + "px";
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      shapeCanvas.width = Math.floor(viewW * dpr);
+      shapeCanvas.height = Math.floor(viewH * dpr);
+      shapeCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      glowSmall.width = Math.max(64, Math.floor(viewW / 4));
+      glowSmall.height = Math.max(64, Math.floor(viewH / 4));
+      glowWide.width = Math.max(40, Math.floor(viewW / 9));
+      glowWide.height = Math.max(40, Math.floor(viewH / 9));
+
+      const topSafe = 54;
+      const bottomReserve = editorVisible ? 210 : 28;
+      const availH = Math.max(200, viewH - topSafe - bottomReserve);
+
+      shapeSize = Math.min(viewW * 0.94, availH * 0.96, 440);
+      centerX = viewW * 0.5;
+      centerY = topSafe + availH * 0.5;
+
+      cell = Math.max(5, Math.min(7, Math.floor(shapeSize / 62)));
+      cols = Math.ceil((shapeSize * 1.15) / cell);
+      rows = Math.ceil((shapeSize * 1.15) / cell);
+      gridX = Math.floor(centerX - (cols * cell) / 2);
+      gridY = Math.floor(centerY - (rows * cell) / 2);
+
+      const total = cols * rows;
+      zbuf = new Float32Array(total);
+      cellPal = new Int16Array(total);
+      cellChar = new Uint8Array(total);
+      cellValid = new Uint8Array(total);
+    }
+
+    window.addEventListener("resize", layout);
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener("resize", layout);
+    }
+    layout();
+
+    function clamp01(x) {
+      return x < 0 ? 0 : x > 1 ? 1 : x;
+    }
+
+    function easeOutCubic(x) {
+      const c = clamp01(x);
+      return 1 - Math.pow(1 - c, 3);
+    }
+
+    // === 3D-ГЕОМЕТРИЯ ===
+    function evalSphere(cx0, cy0, cz0, rx0, ry0, rz0, tiltZ, u, v, out) {
+      const theta = u * Math.PI;
+      const phi = v * Math.PI * 2;
+      const st = Math.sin(theta);
+      const lx0 = rx0 * st * Math.cos(phi);
+      const ly0 = ry0 * Math.cos(theta);
+      const lz0 = rz0 * st * Math.sin(phi);
+
+      const ct = Math.cos(tiltZ);
+      const snt = Math.sin(tiltZ);
+      out[0] = cx0 + lx0 * ct - ly0 * snt;
+      out[1] = cy0 + lx0 * snt + ly0 * ct;
+      out[2] = cz0 + lz0;
+    }
+
+    function evalShaftSpine(u, grow, pulse, out, tangentOut) {
+      const L = (0.34 + 1.04 * grow) * pulse;
+      const a0 = 0.88 - 0.56 * grow;
+      const c = 0.42 * grow;
+      const y0 = -0.64;
+      const z0 = 0.02;
+
+      const angle = a0 - c * u;
+      let y, z;
+      if (Math.abs(c) > 1e-4) {
+        y = y0 + (L / c) * (Math.sin(a0) - Math.sin(angle));
+        z = z0 + (L / c) * (Math.cos(angle) - Math.cos(a0));
+      } else {
+        y = y0 + L * u * Math.cos(a0);
+        z = z0 + L * u * Math.sin(a0);
+      }
+
+      out[0] = 0;
+      out[1] = y;
+      out[2] = z;
+
+      if (tangentOut) {
+        tangentOut[0] = 0;
+        tangentOut[1] = Math.cos(angle);
+        tangentOut[2] = Math.sin(angle);
+      }
+    }
+
+    const tmpSpine = new Float32Array(3);
+    const tmpTang = new Float32Array(3);
+
+    function evalShaft(u, v, grow, pulse, out) {
+      evalShaftSpine(u, grow, pulse, tmpSpine, tmpTang);
+      const phi = v * Math.PI * 2;
+      const girth = 0.65 + 0.35 * grow;
+      const baseR = (0.275 - 0.042 * u + 0.015 * Math.sin(u * Math.PI)) * girth;
+      const rx = baseR;
+      const rz = baseR * 1.04;
+
+      // Нормаль к оси ствола в плоскости YZ
+      const ny = -tmpTang[2];
+      const nz = tmpTang[1];
+
+      const ox = rx * Math.cos(phi);
+      const on = rz * Math.sin(phi);
+
+      out[0] = tmpSpine[0] + ox;
+      out[1] = tmpSpine[1] + on * ny;
+      out[2] = tmpSpine[2] + on * nz;
+    }
+
+    const tipPos = new Float32Array(3);
+    const tipTang = new Float32Array(3);
+
+    function evalHead(s, v, grow, pulse, out) {
+      const phi = v * Math.PI * 2;
+      const girth = 0.65 + 0.35 * grow;
+      const headLenScale = (0.55 + 0.45 * grow) * pulse;
+
+      let r, yLocal;
+      if (s <= 0.22) {
+        const k = s / 0.22;
+        r = (0.18 + 0.16 * Math.sin(k * Math.PI * 0.5)) * girth;
+        // Плавный переход за край ствола без пересечения
+        yLocal = (0.03 * (1 - k) - 0.02 * Math.pow(k, 2.2)) * headLenScale;
+      } else {
+        const m = (s - 0.22) / 0.78;
+        r = 0.34 * Math.cos(m * Math.PI * 0.5) * (1 - 0.14 * m * m) * girth;
+        yLocal = (-0.02 + 0.52 * Math.sin(m * Math.PI * 0.5)) * headLenScale;
+      }
+
+      // Наклон венчика появляется только после выхода за радиус шейки
+      const slantWeight = clamp01((s - 0.12) / 0.20) * (1 - s * 0.85);
+      yLocal += -0.038 * Math.sin(phi) * slantWeight * headLenScale;
+
+      const ny = -tipTang[2];
+      const nz = tipTang[1];
+
+      const ox = r * Math.cos(phi);
+      const on = r * Math.sin(phi);
+
+      out[0] = tipPos[0] + ox;
+      out[1] = tipPos[1] + on * ny + yLocal * tipTang[1];
+      out[2] = tipPos[2] + on * nz + yLocal * tipTang[2];
+    }
+
+    const tmpP = new Float32Array(3);
+    const tmpU = new Float32Array(3);
+    const tmpV = new Float32Array(3);
+
+    const WORD_CHARS = Array.from(WORD.length ? WORD : "соси");
+    const lx = -0.42, ly = 0.52, lz = 0.74;
+
+    function computeShapeGrid(t) {
+      zbuf.fill(Infinity);
+      cellValid.fill(0);
+
+      const grow = easeOutCubic((t - 0.55) / 3.8);
+      const pulse = t > 4.35 ? 1 + 0.022 * Math.sin((t - 4.35) * 4.2) : 1;
+      const spinT = Math.max(0, t - 3.6);
+      const spinRamp = (spinT * spinT) / (spinT + 1.2);
+      const yaw = 0.30 * Math.sin(t * 0.9) + 0.98 * spinRamp;
+      const pitch = 0.22;
+
+      const cy = Math.cos(yaw), sy = Math.sin(yaw);
+      const cx = Math.cos(pitch), sx = Math.sin(pitch);
+
+      const camDist = 3.8;
+      const projK = 1.24 * shapeSize;
+      const eps = 0.012;
+
+      function splatSurface(uSteps, vSteps, evalFn, palOffset, aoFn) {
+        for (let ui = 0; ui < uSteps; ui++) {
+          const u = (ui + 0.5) / uSteps;
+          const u2 = u + eps <= 1 ? u + eps : u - eps;
+          const uSign = u + eps <= 1 ? 1 : -1;
+
+          for (let vi = 0; vi < vSteps; vi++) {
+            const v = (vi + 0.5) / vSteps;
+            const v2 = v + eps <= 1 ? v + eps : v - eps;
+            const vSign = v + eps <= 1 ? 1 : -1;
+
+            evalFn(u, v, tmpP);
+            const px = tmpP[0], py = tmpP[1], pz = tmpP[2];
+
+            const rx = px * cy - pz * sy;
+            const rz0 = px * sy + pz * cy;
+            const ry = py * cx - rz0 * sx;
+            const rz = py * sx + rz0 * cx;
+
+            const depth = camDist - rz;
+            if (depth <= 0.2) continue;
+
+            const scale = projK / depth;
+            const sxPos = centerX + rx * scale;
+            const syPos = centerY - ry * scale;
+
+            const gx = Math.floor((sxPos - gridX) / cell);
+            const gy = Math.floor((syPos - gridY) / cell);
+            if (gx < 0 || gx >= cols || gy < 0 || gy >= rows) continue;
+
+            const idx = gy * cols + gx;
+            if (depth >= zbuf[idx]) continue;
+
+            evalFn(u2, v, tmpU);
+            evalFn(u, v2, tmpV);
+
+            const tux = (tmpU[0] - px) * uSign;
+            const tuy = (tmpU[1] - py) * uSign;
+            const tuz = (tmpU[2] - pz) * uSign;
+
+            const tvx = (tmpV[0] - px) * vSign;
+            const tvy = (tmpV[1] - py) * vSign;
+            const tvz = (tmpV[2] - pz) * vSign;
+
+            let nx = tuy * tvz - tuz * tvy;
+            let ny = tuz * tvx - tux * tvz;
+            let nz = tux * tvy - tuy * tvx;
+            const nLen = Math.hypot(nx, ny, nz) || 1;
+            nx /= nLen; ny /= nLen; nz /= nLen;
+
+            let rnx = nx * cy - nz * sy;
+            let rnz0 = nx * sy + nz * cy;
+            let rny = ny * cx - rnz0 * sx;
+            let rnz = ny * sx + rnz0 * cx;
+
+            if (rnz < 0) { rnx = -rnx; rny = -rny; rnz = -rnz; }
+
+            const diff = Math.max(0, rnx * lx + rny * ly + rnz * lz);
+            const rim = Math.pow(1 - Math.abs(rny), 2) * 0.36;
+            const ao = aoFn(u, v, px, py, pz);
+            const bright = clamp01(ao * (0.14 + 0.78 * diff + rim));
+
+            zbuf[idx] = depth;
+            cellValid[idx] = 1;
+            cellPal[idx] = palOffset + Math.min(63, Math.floor(bright * 63));
+            cellChar[idx] = (gx + gy * 3) % WORD_CHARS.length;
+          }
+        }
+      }
+
+      const ballScale = 0.72 + 0.28 * grow;
+
+      // Левая и правая сферы основания
+      splatSurface(
+        40, 56,
+        (u, v, out) => evalSphere(-0.30, -0.84, -0.07, 0.34 * ballScale, 0.38 * ballScale, 0.33 * ballScale, 0.12, u, v, out),
+        0,
+        (u, v, px, py) => {
+          const centerCrease = 1 - 0.38 * Math.exp(-Math.pow(px / 0.13, 2));
+          const topShadow = py > -0.60 ? 0.78 : 1.0;
+          return centerCrease * topShadow;
+        }
+      );
+
+      splatSurface(
+        40, 56,
+        (u, v, out) => evalSphere(0.30, -0.81, -0.07, 0.33 * ballScale, 0.37 * ballScale, 0.32 * ballScale, -0.12, u, v, out),
+        0,
+        (u, v, px, py) => {
+          const centerCrease = 1 - 0.38 * Math.exp(-Math.pow(px / 0.13, 2));
+          const topShadow = py > -0.58 ? 0.78 : 1.0;
+          return centerCrease * topShadow;
+        }
+      );
+
+      // Ствол
+      splatSurface(
+        56, 52,
+        (u, v, out) => evalShaft(u, v, grow, pulse, out),
+        0,
+        (u) => {
+          const baseAO = 0.65 + 0.35 * clamp01(u / 0.20);
+          const neckAO = u > 0.80 ? 1.0 - 0.48 * ((u - 0.80) / 0.20) : 1.0;
+          return baseAO * neckAO;
+        }
+      );
+
+      // Головка
+      evalShaftSpine(1.0, grow, pulse, tipPos, tipTang);
+      splatSurface(
+        44, 56,
+        (s, v, out) => evalHead(s, v, grow, pulse, out),
+        100,
+        (s) => {
+          if (s < 0.18) return 0.26 + 0.64 * (s / 0.18);
+          return 0.90 + 0.18 * clamp01((s - 0.22) / 0.78);
+        }
+      );
+    }
+
+    function drawShapeToCanvas(fadeIn) {
+      shapeCtx.clearRect(0, 0, viewW, viewH);
+      shapeCtx.font = "600 " + (cell + 1) + "px 'SF Mono', 'JetBrains Mono', Menlo, Consolas, monospace";
+      shapeCtx.textAlign = "center";
+      shapeCtx.textBaseline = "middle";
+      shapeCtx.globalAlpha = fadeIn;
+
+      const half = cell * 0.5;
+      let lastColor = "";
+      for (let gy = 0; gy < rows; gy++) {
+        const py = gridY + gy * cell + half;
+        const rowOff = gy * cols;
+        for (let gx = 0; gx < cols; gx++) {
+          const idx = rowOff + gx;
+          if (!cellValid[idx]) continue;
+
+          const pIdx = cellPal[idx];
+          const color = pIdx >= 100 ? headPalette[pIdx - 100] : bodyPalette[pIdx];
+          if (color !== lastColor) {
+            shapeCtx.fillStyle = color;
+            lastColor = color;
+          }
+          shapeCtx.fillText(WORD_CHARS[cellChar[idx]], gridX + gx * cell + half, py);
+        }
+      }
+      shapeCtx.globalAlpha = 1;
+    }
+
+    // === РАСПАД НА ЧАСТИЦЫ ===
+    let dissolveStarted = false;
+    let particles = [];
+
+    function spawnDissolveParticles() {
+      particles = [];
+      const half = cell * 0.5;
+      let minX = Infinity, maxX = -Infinity;
+      for (let gx = 0; gx < cols; gx++) {
+        const x = gridX + gx * cell + half;
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+      }
+      const span = Math.max(1, maxX - minX);
+
+      for (let gy = 0; gy < rows; gy++) {
+        const py = gridY + gy * cell + half;
+        const rowOff = gy * cols;
+        for (let gx = 0; gx < cols; gx++) {
+          const idx = rowOff + gx;
+          if (!cellValid[idx]) continue;
+          const px = gridX + gx * cell + half;
+          const pIdx = cellPal[idx];
+          const color = pIdx >= 100 ? headPalette[pIdx - 100] : bodyPalette[pIdx];
+          const normX = (px - minX) / span;
+          particles.push({
+            x: px,
+            y: py,
+            vx: 6 + Math.random() * 24,
+            vy: (Math.random() - 0.5) * 14,
+            ch: WORD_CHARS[cellChar[idx]],
+            color,
+            life: 1.0,
+            fadeDur: 1.65 + Math.random() * 1.15,
+            delay: (1 - normX) * 0.35 + Math.random() * 0.45,
+            phase: Math.random() * Math.PI * 2,
+            age: 0
+          });
+        }
+      }
+    }
+
+    function updateAndDrawParticles(dt, t) {
+      shapeCtx.clearRect(0, 0, viewW, viewH);
+      shapeCtx.font = "600 " + (cell + 1) + "px 'SF Mono', 'JetBrains Mono', Menlo, Consolas, monospace";
+      shapeCtx.textAlign = "center";
+      shapeCtx.textBaseline = "middle";
+
+      for (let i = 0; i < particles.length; i++) {
+        const p = particles[i];
+        if (p.life <= 0) continue;
+
+        p.age += dt;
+        if (p.age > p.delay) {
+          p.vx += (52 + (i % 7) * 5) * dt;
+          p.x += p.vx * dt;
+          p.y += (Math.sin(t * 3 + p.phase) * 18 + p.vy) * dt;
+          p.life -= dt / p.fadeDur;
+        }
+        if (p.life <= 0) continue;
+
+        shapeCtx.globalAlpha = p.life;
+        shapeCtx.fillStyle = p.color;
+        shapeCtx.fillText(p.ch, p.x, p.y);
+      }
+      shapeCtx.globalAlpha = 1;
+    }
+
+    function drawBackgroundAndBokeh(dt, pulse) {
+      const bg = ctx.createRadialGradient(
+        centerX, centerY, shapeSize * 0.05,
+        centerX, centerY, Math.max(viewW, viewH) * 0.78
+      );
+      bg.addColorStop(0, "rgba(54, 12, 26, " + (0.95 + pulse * 0.05) + ")");
+      bg.addColorStop(0.45, "#19050d");
+      bg.addColorStop(1, "#090205");
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, viewW, viewH);
+
+      for (let i = 0; i < bokeh.length; i++) {
+        const b = bokeh[i];
+        b.x += b.vx * dt;
+        b.y += b.vy * dt;
+        if (b.y < -0.1) b.y = 1.1;
+        if (b.x < -0.1) b.x = 1.1;
+        if (b.x > 1.1) b.x = -0.1;
+
+        const bx = b.x * viewW;
+        const by = b.y * viewH;
+        const alpha = b.a * (0.7 + 0.3 * Math.sin(elapsed * 1.4 + b.ph));
+
+        const g = ctx.createRadialGradient(bx, by, 0, bx, by, b.r);
+        g.addColorStop(0, "rgba(255, 118, 148, " + alpha + ")");
+        g.addColorStop(0.55, "rgba(210, 42, 78, " + (alpha * 0.45) + ")");
+        g.addColorStop(1, "rgba(180, 20, 50, 0)");
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(bx, by, b.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // === ГЛАВНЫЙ ЦИКЛ ===
+    let lastNow = performance.now();
+    let elapsed = 0;
+    let lastTitleCount = -1;
+
+    function tick(now) {
+      const dt = Math.min(0.05, Math.max(0.001, (now - lastNow) / 1000));
+      lastNow = now;
+      elapsed += dt;
+
+      const t = elapsed % LOOP_SEC;
+
+      // Эффект печати заголовка
+      const charsToShow = Math.min(TITLE_TEXT.length, Math.max(0, Math.floor((t - 0.1) * 7.5)));
+      if (charsToShow !== lastTitleCount) {
+        lastTitleCount = charsToShow;
+        titleEl.innerHTML = escapeHtml(TITLE_TEXT.slice(0, charsToShow)) + '<span class="cursor"></span>';
+      }
+
+      const pulse = t < DISSOLVE_START ? clamp01((t - 0.6) / 3.5) : Math.max(0, 1 - (t - DISSOLVE_START) / 2.5);
+      drawBackgroundAndBokeh(dt, pulse);
+
+      if (t < DISSOLVE_START) {
+        if (dissolveStarted) {
+          dissolveStarted = false;
+          particles = [];
+        }
+        computeShapeGrid(t);
+        const fadeIn = clamp01(t / 0.8);
+        drawShapeToCanvas(fadeIn);
+      } else {
+        if (!dissolveStarted) {
+          dissolveStarted = true;
+          spawnDissolveParticles();
+        }
+        updateAndDrawParticles(dt, t);
+      }
+
+      // Свечение (двухпроходный bloom без лагов на телефонах)
+      gSmallCtx.clearRect(0, 0, glowSmall.width, glowSmall.height);
+      gSmallCtx.drawImage(shapeCanvas, 0, 0, glowSmall.width, glowSmall.height);
+
+      gWideCtx.clearRect(0, 0, glowWide.width, glowWide.height);
+      gWideCtx.drawImage(shapeCanvas, 0, 0, glowWide.width, glowWide.height);
+
+      ctx.save();
+      ctx.globalCompositeOperation = "screen";
+      ctx.globalAlpha = 0.55;
+      ctx.drawImage(glowWide, 0, 0, viewW, viewH);
+      ctx.globalAlpha = 0.42;
+      ctx.drawImage(glowSmall, 0, 0, viewW, viewH);
+      ctx.restore();
+
+      ctx.drawImage(shapeCanvas, 0, 0, viewW, viewH);
+
+      updateCodeScroll(t);
+      requestAnimationFrame(tick);
+    }
+
+    requestAnimationFrame(tick);
+  </script>
+</body>
+</html>
